@@ -20,7 +20,7 @@ This is the official Python SDK for the [CloudConvert](https://cloudconvert.com/
 cloudconvert.configure(api_key='API_KEY', sandbox=False)
 ```
 
-Or set the environment variable `CLOUDCONVERT_API_KEY` and use:
+Or set the environment variable `CLOUDCONVERT_API_KEY` (and optionally `CLOUDCONVERT_SANDBOX=true`) and use:
 
 ```py
  import cloudconvert
