@@ -1,8 +1,10 @@
 from cloudconvert.cloudconvertrestclient import *
-from cloudconvert.task import Task
-from cloudconvert.job import Job
+from cloudconvert.task import Task, Tasks
+from cloudconvert.job import Job, Jobs
 from cloudconvert.webhook import Webhook
 from cloudconvert.signed_url import SignedUrl
+
+Client = CloudConvertRestClient
 
 def configure(**config):
     """

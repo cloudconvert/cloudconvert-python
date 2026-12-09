@@ -29,8 +29,13 @@ class CloudConvertRestClient(object):
     def __init__(self, options=None, **kwargs):
         """Create Client object
         Usage::
-            >>> import cloudconvert.cloudconvertrestclient as cloudconvertrestclient
-            >>> rest_client = cloudconvertrestclient.CloudConvertRestClient(token='access_token', ssl_options={"cert": "/path/to/server.pem"})
+            >>> import cloudconvert
+            >>> client = cloudconvert.Client(api_key='API_KEY', sandbox=False)
+            >>> job = client.jobs.create(payload={"tasks": {}})
+            >>> task = client.tasks.wait("TASK-ID")
+
+        Every client keeps its own API key, mode, proxies and SSL options, so
+        any number of clients can be used side by side.
         """
         kwargs = util.merge_dict(options or {}, kwargs)
 
@@ -45,16 +50,61 @@ class CloudConvertRestClient(object):
         # Mandatory parameter, so not using `dict.get`
         self.proxies = kwargs.get("proxies", None)
         self.token_hash = None
-        # setup SSL certificate verification if private certificate provided
-        ssl_options = kwargs.get("ssl_options", {})
-        if "cert" in ssl_options:
-            os.environ["REQUESTS_CA_BUNDLE"] = ssl_options["cert"]
+        # SSL certificate verification with a private certificate, if provided
+        ssl_options = kwargs.get("ssl_options") or {}
+        self.verify = ssl_options.get("cert")
+        self._jobs = None
+        self._tasks = None
 
         if kwargs.get("api_key"):
             self.token_hash = {
                 "access_token": kwargs["api_key"], "token_type": "Bearer"}
 
         self.options = kwargs
+
+    @property
+    def jobs(self):
+        """Jobs of this client
+        Usage::
+            >>> client.jobs.create(payload={"tasks": {}})
+            >>> client.jobs.wait("JOB-ID")
+        """
+        if self._jobs is None:
+            from cloudconvert.job import Jobs
+            self._jobs = Jobs(self)
+        return self._jobs
+
+    @property
+    def tasks(self):
+        """Tasks of this client
+        Usage::
+            >>> client.tasks.create(operation="import/url", payload={"url": "https://my-url"})
+            >>> client.tasks.wait("TASK-ID")
+        """
+        if self._tasks is None:
+            from cloudconvert.task import Tasks
+            self._tasks = Tasks(self)
+        return self._tasks
+
+    def transport_options(self):
+        """Proxy and SSL options of this client, as keyword arguments for requests
+        """
+        options = {"proxies": self.proxies}
+        if self.verify is not None:
+            options["verify"] = self.verify
+        return options
+
+    def download(self, url, filename):
+        """Download a file, e.g. of an export/url task, using the proxy and SSL options of this client
+        Usage::
+            >>> client.download(url="https://exported_url", filename="sample.pdf")
+        """
+        with requests.get(url, stream=True, **self.transport_options()) as response:
+            response.raise_for_status()
+            with open(filename, 'wb') as file:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    file.write(chunk)
+        return filename
 
     def default_endpoint(self):
         return __endpoint_map__.get(self.mode)
@@ -104,7 +154,7 @@ class CloudConvertRestClient(object):
 
         start_time = datetime.datetime.now()
         response = requests.request(
-            method, url, proxies=self.proxies, **kwargs)
+            method, url, **util.merge_dict(self.transport_options(), kwargs))
 
         duration = datetime.datetime.now() - start_time
         log.info('Response[%d]: %s, Duration: %s.%ss.' % (
@@ -228,7 +278,7 @@ def download(url, filename):
 
 def default_client():
     """Returns default api object and if not present creates a new one
-    By default points to developer sandbox
+    from the environment variables CLOUDCONVERT_API_KEY and CLOUDCONVERT_SANDBOX
     """
     from cloudconvert.environment_vars import CLOUDCONVERT_API_KEY, CLOUDCONVERT_SANDBOX, LEGACY_API_KEY
     global __client__
