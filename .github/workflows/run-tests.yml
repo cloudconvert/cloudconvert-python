@@ -6,19 +6,20 @@ on:
   pull_request:
     branches: [ master ]
 
-env:
-  # Integration tests hit the live sandbox API, so they run on this version
-  # only -- running them across the whole matrix would trip API rate limits.
-  LATEST_PYTHON: '3.14'
-
 jobs:
   build:
 
     runs-on: ubuntu-latest
 
+    # 3.16 is a pre-release; its failures are reported but don't fail the build.
+    continue-on-error: ${{ matrix.python-version == '3.16' }}
+
     strategy:
+      fail-fast: false
+      # Integration tests hit the CloudConvert sandbox, which rejects too many concurrent jobs
+      max-parallel: 2
       matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15', '3.16']
 
     steps:
     - uses: actions/checkout@v4
@@ -26,11 +27,11 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
+        allow-prereleases: true
         cache: 'pip' # caching pip dependencies
     - name: Install dependencies
       run: pip install -r requirements.txt
     - name: Run unit tests
       run: python -m unittest discover -s tests/unit -t . -v
     - name: Run integration tests
-      if: matrix.python-version == env.LATEST_PYTHON
       run: python -m unittest discover -s tests/integration -t . -v
