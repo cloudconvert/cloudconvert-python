@@ -8,6 +8,7 @@ import os
 import platform
 import ssl
 import urllib.request
+import warnings
 
 import cloudconvert.utils as util
 from cloudconvert.exceptions import exceptions
@@ -229,17 +230,22 @@ def default_client():
     """Returns default api object and if not present creates a new one
     By default points to developer sandbox
     """
-    from cloudconvert.environment_vars import CLOUDCONVERT_API_KEY
+    from cloudconvert.environment_vars import CLOUDCONVERT_API_KEY, CLOUDCONVERT_SANDBOX, LEGACY_API_KEY
     global __client__
     if __client__ is None:
-        try:
-            API_KEY = os.environ[CLOUDCONVERT_API_KEY]
-        except KeyError:
+        API_KEY = os.environ.get(CLOUDCONVERT_API_KEY)
+        if not API_KEY and os.environ.get(LEGACY_API_KEY):
+            warnings.warn(
+                "Reading the API key from the {} environment variable is deprecated, "
+                "set {} instead.".format(LEGACY_API_KEY, CLOUDCONVERT_API_KEY),
+                DeprecationWarning, stacklevel=2)
+            API_KEY = os.environ[LEGACY_API_KEY]
+        if not API_KEY:
             raise exceptions.MissingConfig(
-                "Required CLOUDCONVERT_API_KEY \n Refer https://cloudconvert.com/api/v2#overview")
+                "Required {} \n Refer https://cloudconvert.com/api/v2#overview".format(CLOUDCONVERT_API_KEY))
 
         # Get default API mode
-        sandbox = True if os.environ.get("CLOUDCONVERT_SANDBOX", "false") == 'true' else False
+        sandbox = os.environ.get(CLOUDCONVERT_SANDBOX, "false").lower() == 'true'
 
         __client__ = CloudConvertRestClient({}, sandbox=sandbox, api_key=API_KEY)
 
