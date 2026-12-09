@@ -1,0 +1,95 @@
+# Publishes the package to PyPI with provenance attestations on every version
+# tag push, then creates a GitHub release for the tag.
+#
+# PyPI authenticates this workflow through Trusted Publishing (OIDC),
+# configured on pypi.org for this repository, the workflow file name
+# publish.yml and the environment "pypi".
+#
+# To release, bump the version in setup.py, commit, tag and push the tag:
+#
+#   git commit -am "Bump version"
+#   git tag 1.2.3
+#   git push origin master 1.2.3
+#
+# Tags are plain version numbers without a "v" prefix. Pre-release versions
+# (e.g. 2.2.0rc1) are published as pre-releases on PyPI and GitHub.
+
+name: Publish
+
+on:
+  push:
+    tags:
+      - '*.*.*'
+
+jobs:
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+          cache: 'pip'
+
+      - run: pip install -r requirements.txt build
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests/unit -t . -v
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Check tag matches package version
+        run: |
+          if [ ! -f "dist/cloudconvert-$GITHUB_REF_NAME.tar.gz" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in setup.py (built: $(ls dist | tr '\n' ' '))"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+
+    permissions:
+      # Required to mint an OIDC token for Trusted Publishing and attestations.
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Create GitHub release
+    # Only runs once the package is on PyPI.
+    needs: publish
+    runs-on: ubuntu-latest
+
+    permissions:
+      # Required to create the release. Kept out of the publish job.
+      contents: write
+
+    steps:
+      - name: Create release
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in *[a-zA-Z]*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $flags
+        env:
+          GH_TOKEN: ${{ github.token }}
