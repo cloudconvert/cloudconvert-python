@@ -15,27 +15,18 @@ This is the official Python SDK for the [CloudConvert](https://cloudconvert.com/
 ## Creating API Client
 
 ```py
- import cloudconvert
+import cloudconvert
 
-cloudconvert.configure(api_key='API_KEY', sandbox=False)
+client = cloudconvert.Client(api_key='API_KEY', sandbox=False)
 ```
 
-Or set the environment variable `CLOUDCONVERT_API_KEY` (and optionally `CLOUDCONVERT_SANDBOX=true`) and use:
-
-```py
- import cloudconvert
-
-cloudconvert.default()
-```
+Each client keeps its own API key and settings, so you can use several of them side by side, e.g. one per account
+or one for the sandbox.
 
 ## Creating Jobs
 
 ```py
- import cloudconvert
-
-cloudconvert.configure(api_key='API_KEY')
-
-cloudconvert.Job.create(payload={
+job = client.jobs.create(payload={
     "tasks": {
         'import-my-file': {
             'operation': 'import/url',
@@ -54,7 +45,11 @@ cloudconvert.Job.create(payload={
     }
 })
 
+job = client.jobs.wait(job['id'])  # Wait for job completion
 ```
+
+`client.jobs` offers `create`, `find`, `wait`, `all` and `delete`. `client.tasks` offers the same and additionally
+`cancel`, `retry` and `upload`.
 
 ## Downloading Files
 
@@ -62,9 +57,9 @@ CloudConvert can generate public URLs for using `export/url` tasks. You can use 
 
 ```py
 exported_url_task_id = "84e872fc-d823-4363-baab-eade2e05ee54"
-res = cloudconvert.Task.wait(id=exported_url_task_id)  # Wait for job completion
+res = client.tasks.wait(exported_url_task_id)  # Wait for task completion
 file = res.get("result").get("files")[0]
-res = cloudconvert.download(filename=file['filename'], url=file['url'])
+res = client.download(filename=file['filename'], url=file['url'])
 print(res)
 ```
 
@@ -74,7 +69,7 @@ Uploads to CloudConvert are done via `import/upload` tasks (see
 the [docs](https://cloudconvert.com/api/v2/import#import-upload-tasks)). This SDK offers a convenient upload method:
 
 ```py
-job = cloudconvert.Job.create(payload={
+job = client.jobs.create(payload={
     'tasks': {
         'upload-my-file': {
             'operation': 'import/upload'
@@ -84,11 +79,28 @@ job = cloudconvert.Job.create(payload={
 
 upload_task_id = job['tasks'][0]['id']
 
-upload_task = cloudconvert.Task.find(id=upload_task_id)
-res = cloudconvert.Task.upload(file_name='path/to/sample.pdf', task=upload_task)
+upload_task = client.tasks.find(upload_task_id)
+res = client.tasks.upload(file_name='path/to/sample.pdf', task=upload_task)
 
-res = cloudconvert.Task.find(id=upload_task_id)
+res = client.tasks.find(upload_task_id)
 ```
+
+## Global Client
+
+Instead of creating a client, you can configure one global client and use the `Job` and `Task` classes, which offer
+the same methods:
+
+```py
+import cloudconvert
+
+cloudconvert.configure(api_key='API_KEY', sandbox=False)
+
+job = cloudconvert.Job.create(payload={...})
+task = cloudconvert.Task.find(id='84e872fc-d823-4363-baab-eade2e05ee54')
+```
+
+Without `configure()`, the global client is created from the environment variable `CLOUDCONVERT_API_KEY`, and uses
+the sandbox if `CLOUDCONVERT_SANDBOX` is `true`.
 
 ## Webhook Signing
 
